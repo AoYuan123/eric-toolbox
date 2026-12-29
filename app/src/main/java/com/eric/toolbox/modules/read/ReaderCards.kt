@@ -80,9 +80,9 @@ fun shareText(ctx: Context, subject: String, text: String) {
     ctx.startActivity(Intent.createChooser(i, "导出笔记（可选微信、邮件、备忘录等）").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
-/** 把一句英文翻成中文：复用临床试验模块的百度翻译设置和每月额度。返回 (译文, 错误提示)。 */
+/** 把一句英文翻成中文：复用翻译模块的百度翻译设置和每月额度。返回 (译文, 错误提示)。 */
 suspend fun translateSentence(ctx: Context, text: String): Pair<String?, String?> {
-    if (!Translator.ready(ctx)) return null to "翻译还没开通：到「临床试验 › 翻译设置」填写百度翻译的 APP ID 和密钥（和临床试验共用每月额度）"
+    if (!Translator.ready(ctx)) return null to "翻译还没开通：到「翻译 › 翻译设置」填写百度翻译的 APP ID 和密钥（和翻译模块共用每月额度）"
     Translator.cached(ctx, text)?.let { return it to null }
     withContext(Dispatchers.IO) { Translator.translateMissing(ctx, listOf(text)) }
     return Translator.cached(ctx, text)?.let { it to null } ?: (null to (Translator.lastError(ctx) ?: "翻译失败，请稍后再试"))
@@ -162,7 +162,7 @@ fun WordCard(
                 if (pick.sentence.isNotBlank()) Btn("划线", modifier = Modifier.weight(1f)) { onHighlight(tr) }
             }
             if (pick.sentence.isNotBlank()) Btn("从这句开始听", modifier = Modifier.fillMaxWidth()) { onListenHere() }
-            Text("词典：ECDICT（离线）" + if (pick.sentence.isNotBlank()) " · 翻译：百度翻译（与临床试验共用额度）" else "", color = C.Muted, fontSize = 10.sp)
+            Text("词典：ECDICT（离线）" + if (pick.sentence.isNotBlank()) " · 翻译：百度翻译（与翻译模块共用额度）" else "", color = C.Muted, fontSize = 10.sp)
         }
     }
 }

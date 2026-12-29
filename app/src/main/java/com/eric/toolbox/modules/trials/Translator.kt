@@ -15,7 +15,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * 临床试验英文翻译成中文：百度翻译开放平台「通用文本翻译」（高级版，个人实名认证后每月 100 万字符免费，
+ * 中英文本翻译：百度翻译开放平台「通用文本翻译」（高级版，个人实名认证后每月 100 万字符免费，
  * 超出按 49 元/百万字符计费——11-02 官方定价页）。
  * - APP ID 和密钥由用户在 App 里填写，存在 "trials_secret" 分区，不进备份。
  * - 同一句话只翻译一次，结果存在手机上（trans_cache.json）。
@@ -31,7 +31,7 @@ object Translator {
     private var cache: MutableMap<String, String>? = null
 
     private fun secret(ctx: Context) = ctx.getSharedPreferences("trials_secret", Context.MODE_PRIVATE)
-    private fun prefs(ctx: Context) = TrialModule.prefs(ctx)
+    private fun prefs(ctx: Context) = com.eric.toolbox.core.Store.module(ctx, "trials")
 
     fun enabled(ctx: Context) = prefs(ctx).getBoolean("tr_enabled", true)
     fun setEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("tr_enabled", on).apply()
@@ -117,7 +117,7 @@ object Translator {
 
     // ---------- 翻译板块：任意方向、整段翻译 ----------
 
-    /** 只要填了 APP ID 和密钥就能用（不受临床试验里“翻译开关”影响）。 */
+    /** 只要填了 APP ID 和密钥就能用（不受读书翻译开关影响）。 */
     fun hasCredentials(ctx: Context) = appId(ctx).isNotBlank() && hasKey(ctx)
 
     private fun dirKey(from: String, to: String, line: String) = if (from == "en" && to == "zh") norm(line) else "$from>$to|${norm(line)}"
@@ -127,7 +127,7 @@ object Translator {
      * 每行单独缓存：同一句话翻过一次，再翻不联网、不计额度。
      */
     suspend fun translateText(ctx: Context, text: String, from: String, to: String): Pair<String?, String?> = lock.withLock {
-        if (!hasCredentials(ctx)) return null to "还没填百度翻译的 APP ID 和密钥：到「临床试验 › 翻译设置」填写（各板块共用）"
+        if (!hasCredentials(ctx)) return null to "还没填百度翻译的 APP ID 和密钥：到「翻译 › 翻译设置」填写（各板块共用）"
         val lines = text.replace("\r\n", "\n").split('\n')
         val m = load(ctx)
         val todo = lines.map { it.trim() }.filter { it.isNotEmpty() && dirKey(from, to, it) !in m }.distinct()
@@ -136,7 +136,7 @@ object Translator {
         var err: String? = null
         for (batch in batches(pieces)) {
             val q = batch.joinToString("\n")
-            if (usedThisMonth(ctx) + q.length > cap(ctx)) { err = "本月已用 ${usedThisMonth(ctx)} 字符，到达上限 ${cap(ctx)}（可在临床试验 › 翻译设置里调整）"; break }
+            if (usedThisMonth(ctx) + q.length > cap(ctx)) { err = "本月已用 ${usedThisMonth(ctx)} 字符，到达上限 ${cap(ctx)}（可在翻译 › 翻译设置里调整）"; break }
             val res = try { request(appId(ctx), secret(ctx).getString("key", "") ?: "", q, from, to) } catch (e: Exception) { err = e.message ?: "网络错误"; break }
             addUsage(ctx, q.length)
             res.forEach { (src, dst) -> m[dirKey(from, to, src)] = dst }

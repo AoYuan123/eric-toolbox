@@ -8,17 +8,11 @@ import com.eric.toolbox.core.MonitorService
 import com.eric.toolbox.core.Store
 import com.eric.toolbox.core.UpdateBadge
 import com.eric.toolbox.core.Updater
-import com.eric.toolbox.modules.datecalc.DateLogic
-import com.eric.toolbox.modules.datecalc.Lunar
-import com.eric.toolbox.modules.datecalc.Workdays
 import com.eric.toolbox.modules.gold.Basis
 import com.eric.toolbox.modules.gold.GoldModule
 import com.eric.toolbox.modules.read.Library
 import com.eric.toolbox.modules.read.Listen
 import com.eric.toolbox.modules.read.Notes
-import com.eric.toolbox.modules.trials.Sub
-import com.eric.toolbox.modules.trials.TrialLogic
-import com.eric.toolbox.modules.trials.TrialModule
 import com.eric.toolbox.modules.trials.Translator
 import com.eric.toolbox.ui.ThemeManager
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +20,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
-import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -122,43 +115,6 @@ object AiTools {
             }
         }),
 
-        // ================= 临床试验 =================
-        Tool("list_trial_watches", "trials", "查看 临床试验关注", "列出已关注的临床试验检索条件。", obj(), exec = { ctx, _ ->
-            JSONArray().apply {
-                TrialModule.subs(ctx).forEach { put(JSONObject().put("id", it.id).put("关键词", it.keyword).put("条件", TrialLogic.describe(it)).put("当前项数", it.total).put("上次检查", t(it.lastCheck)).put("错误", it.lastError)) }
-            }.toString().let { if (it == "[]") "还没有关注" else it } + "；后台检查开启=${TrialModule.enabled(ctx)}"
-        }),
-        Tool("recent_trial_changes", "trials", "查看 试验变化", "最近的临床试验变化记录（新试验、状态变化、出结果等）。", obj("limit" to int("最多几条，默认 10")), exec = { ctx, a ->
-            val n = a.optInt("limit", 10).coerceIn(1, 30)
-            val list = TrialModule.changes(ctx).sortedByDescending { it.atMs }.take(n)
-            if (list.isEmpty()) "没有变化记录" else JSONArray().apply { list.forEach { put(JSONObject().put("NCT", it.nct).put("标题", it.title).put("类型", it.kind).put("详情", it.detail).put("时间", t(it.atMs))) } }.toString()
-        }),
-        Tool("preview_trial_search", "trials", "预览 试验检索", "在 ClinicalTrials.gov 试搜一个关注条件，看能匹配多少项（不保存）。", trialParams(), exec = { _, a ->
-            val s = subFrom(a)
-            val r = TrialModule.search(s)
-            JSONObject().put("条件", TrialLogic.describe(s)).put("关键词", s.keyword).put("匹配项数", r.total)
-                .put("前几项", JSONArray().apply { r.trials.take(5).forEach { put("${it.nct} ${it.title}（${TrialLogic.statusCn(it.status)}）") } }).toString()
-        }),
-        Tool("add_trial_watch", "trials", "新增 试验关注", "新增一个临床试验关注（会先试搜，用户确认后保存，之后每天 9:00 / 18:00 自动检查）。", trialParams(), plan = { ctx, a ->
-            val s = subFrom(a)
-            require(TrialModule.subs(ctx).none { TrialLogic.sameQuery(it, s) }) { "已经有一模一样的关注了" }
-            val r = TrialModule.search(s)
-            Plan("trials", "新增临床试验关注「${s.keyword}」（${TrialLogic.describe(s)}）", listOf(
-                "关键词" to s.keyword + if (s.exact) "（完整短语）" else "",
-                "检索条件" to TrialLogic.describe(s),
-                "试搜结果" to "当前匹配 ${r.total} 项（保存后每天 9:00 / 18:00 检查变化）",
-            ), mapOf("mod_trials" to null)) {
-                TrialModule.saveBaseline(ctx, s, r); "已保存关注，当前 ${r.total} 项作为基准"
-            }
-        }),
-        Tool("set_trial_monitoring", "trials", "开关 试验监控", "开启或关闭临床试验的后台定时检查。", obj("on" to bool("开启为 true"), required = listOf("on")), plan = { ctx, a ->
-            val on = a.optBoolean("on"); val old = TrialModule.enabled(ctx)
-            require(on != old) { "现在已经是${onOff(on)}" }
-            Plan("trials", "临床试验后台检查 ${onOff(old)} → ${onOff(on)}", listOf("后台检查" to "${onOff(old)} → ${onOff(on)}"), mapOf("mod_trials" to listOf("enabled"))) {
-                TrialModule.setEnabled(ctx, on); "已${onOff(on)}"
-            }
-        }),
-
         // ================= 读书 =================
         Tool("list_books", "read", "查看 书架", "列出书架上的书和阅读/听书进度。", obj(), exec = { ctx, _ ->
             val list = Library.recent(ctx)
@@ -199,35 +155,6 @@ object AiTools {
             r ?: "翻译失败：$e"
         }),
 
-        // ================= 日期计算 =================
-        Tool("date_calc", "datecalc", "日期计算", "日期计算（中国法定节假日与调休已内置，农历 1901–2100）。op=diff 算两个日期相差多少天/工作日；op=add 从某天往后或往前推 n 天/工作日/周/月；op=info 查某天是星期几、是否工作日、农历。日期格式 yyyy-MM-dd。", obj(
-            "op" to str("操作", listOf("diff", "add", "info")),
-            "start" to str("起始日期 yyyy-MM-dd（info 时为要查的日期）"),
-            "end" to str("结束日期（diff 用）"),
-            "n" to int("推算数量，往前为负（add 用）"),
-            "unit" to str("单位（add 用）", listOf("day", "workday", "week", "month")),
-            "include_start" to bool("diff 时是否包含开始当天，默认否"),
-            required = listOf("op", "start"),
-        ), exec = { _, a ->
-            val s = LocalDate.parse(a.optString("start"))
-            fun info(d: LocalDate) = "$d ${DateLogic.weekName(d)}，${if (Workdays.isWorkday(d)) "工作日" else "休息日"}${if (Workdays.isMakeupWorkday(d)) "（调休上班）" else ""}，农历 ${Lunar.of(d) ?: "超出范围"}" +
-                if (!Workdays.covered(d.year)) "（注意：${d.year} 年节假日安排还没公布，只按周末算）" else ""
-            when (a.optString("op")) {
-                "diff" -> {
-                    val e = LocalDate.parse(a.optString("end"))
-                    val r = DateLogic.diff(s, e, a.optBoolean("include_start", false))
-                    "从 $s 到 $e：相差 ${r.days} 天（${r.weeks} 周 ${r.restDays} 天；${r.months} 个月 ${r.monthRestDays} 天），其中工作日 ${r.workdays} 天" +
-                        if (r.uncovered.isNotEmpty()) "（${r.uncovered.joinToString("、")} 年节假日未公布，工作日只按周末算）" else ""
-                }
-                "add" -> {
-                    val u = when (a.optString("unit", "day")) { "workday" -> DateLogic.Unit.WORKDAY; "week" -> DateLogic.Unit.WEEK; "month" -> DateLogic.Unit.MONTH; else -> DateLogic.Unit.DAY }
-                    val d = DateLogic.add(s, a.optLong("n"), u)
-                    "$s ${if (a.optLong("n") >= 0) "往后" else "往前"} ${kotlin.math.abs(a.optLong("n"))} ${u.name2}是 ${info(d)}"
-                }
-                else -> info(s)
-            }
-        }),
-
         // ================= 联网 =================
         Tool("web_search", "web", "联网搜索", "用 DeepSeek 搜索引擎搜网页，返回标题、链接和摘要。需要最新信息（新闻、公司动态、政策、价格原因等）时用。回答时在末尾列出用到的来源链接。", obj(
             "query" to str("搜索词（可用 site: 等语法），1-128 字"), "count" to int("返回条数，默认 6，最多 10"), required = listOf("query"),
@@ -252,7 +179,7 @@ object AiTools {
                 .put("隐藏的模块", JSONArray(Store.global(ctx).getStringSet("home_hidden", emptySet())!!.toList()))
                 .put("后台在跑", JSONArray(ModuleRegistry.all.filter { it.background?.isEnabled(ctx) == true }.map { it.name })).toString()
         }),
-        Tool("recent_records", "global", "查看 提醒记录", "最近的提醒记录（金价提醒、试验变化、系统事件等）。", obj("limit" to int("最多几条，默认 10")), exec = { ctx, a ->
+        Tool("recent_records", "global", "查看 提醒记录", "最近的提醒记录（金价提醒、系统事件等）。", obj("limit" to int("最多几条，默认 10")), exec = { ctx, a ->
             val list = AlertLog.load(ctx).take(a.optInt("limit", 10).coerceIn(1, 30))
             if (list.isEmpty()) "没有记录" else JSONArray().apply { list.forEach { put("${t(it.timeMs)} ${it.title}：${it.body}") } }.toString()
         }),
@@ -308,30 +235,6 @@ object AiTools {
 
     private fun onOff(b: Boolean) = if (b) "开" else "关"
     private fun themeName(k: String) = when (k) { "ivory" -> "浅色"; "system" -> "跟随系统"; else -> "深色" }
-
-    private fun trialParams() = obj(
-        "type" to str("关键词类型：intr 药物/干预，cond 疾病，spons 申办方，nct 编号", listOf("intr", "cond", "spons", "nct")),
-        "keyword" to str("关键词（英文，如 Lutetium Lu 177）"),
-        "cond" to str("附加疾病条件（英文，可空）"),
-        "country" to str("国家或地区英文名，如 China（可空=全部）"),
-        "phases" to strArr("阶段，取值 1 2 3 4（可空=全部）"),
-        "statuses" to strArr("状态：RECRUITING NOT_YET_RECRUITING ACTIVE_NOT_RECRUITING COMPLETED（可空=全部）"),
-        "exact" to bool("关键词按完整短语匹配，默认 true"),
-        required = listOf("type", "keyword"),
-    )
-
-    private fun subFrom(a: JSONObject): Sub {
-        val kw = a.optString("keyword").trim()
-        require(kw.isNotEmpty()) { "关键词不能为空" }
-        return Sub(
-            id = System.currentTimeMillis(),
-            type = a.optString("type", "intr").takeIf { it in TrialLogic.TYPE_NAMES } ?: "intr",
-            keyword = kw, cond = a.optString("cond").trim(), country = a.optString("country").trim(),
-            exact = a.optBoolean("exact", true),
-            phases = a.strList("phases").filter { it in listOf("1", "2", "3", "4") }.toSet(),
-            statuses = a.strList("statuses").filter { it in TrialLogic.STATUS_FILTERS }.toSet(),
-        )
-    }
 
     fun byName(n: String) = all.firstOrNull { it.name == n }
 

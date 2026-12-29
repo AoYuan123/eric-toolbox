@@ -118,6 +118,7 @@ fun ReaderScreen(bookId: String, onBack: () -> Unit) {
     val chapterJob = remember { arrayOfNulls<Job>(1) }
     var chapterError by remember { mutableStateOf(false) }
     var rendererLost by remember { mutableStateOf(false) }
+    var illustration by remember { mutableStateOf<String?>(null) }
     val progressWrites = remember(bookId) { Channel<Book>(Channel.CONFLATED) }
     var pick by remember { mutableStateOf<Pick?>(null) }
     var openHl by remember { mutableStateOf<String?>(null) }
@@ -149,7 +150,9 @@ fun ReaderScreen(bookId: String, onBack: () -> Unit) {
             try {
                 Library.update(ctx, bookId) { saved ->
                     if (saved.lastReadAt > snapshot.lastReadAt) saved else saved.copy(
-                        chapter = snapshot.chapter, fraction = snapshot.fraction, progress = snapshot.progress,
+                        chapter = snapshot.chapter, fraction = snapshot.fraction,
+                        finished = saved.finished || snapshot.finished,
+                        progress = if (saved.finished || snapshot.finished) 1.0 else snapshot.progress,
                         lastReadAt = snapshot.lastReadAt,
                     )
                 }
@@ -198,11 +201,12 @@ fun ReaderScreen(bookId: String, onBack: () -> Unit) {
         }
     }
     fun js(code: String) = webRef[0]?.evaluateJavascript(code, null)
-    fun saveProgress() {
+    fun saveProgress(finished: Boolean = false) {
         if (content == null) return
         val current = book ?: return
-        val snapshot = current.copy(chapter = chapter, fraction = fraction,
+        val snapshot = current.copy(chapter = chapter, fraction = fraction, finished = current.finished || finished,
             progress = ReadLogic.bookFraction(chapterWeights, chapter, fraction), lastReadAt = System.currentTimeMillis())
+        if (finished) book = snapshot
         progressWrites.trySend(snapshot)
     }
     fun listeningHere() = Listen.bookId == bookId && Listen.mode == Listen.Mode.TTS
@@ -329,13 +333,20 @@ fun ReaderScreen(bookId: String, onBack: () -> Unit) {
                                 menu = false; openHl = null
                             }.let {}
                             @JavascriptInterface fun hl(id: String) = main.post { openHl = id; pick = null; menu = false }.let {}
+                            @JavascriptInterface fun image(url: String, sequence: Int) = main.post {
+                                if (sequence != pageSeq[0]) return@post
+                                val uri = android.net.Uri.parse(url)
+                                if (uri.scheme == "https" && uri.host == "book.local") {
+                                    illustration = uri.path?.trimStart('/')
+                                }
+                            }.let {}
                             @JavascriptInterface fun edge(dir: Int, sequence: Int) = main.post {
                                 if (sequence != pageSeq[0]) return@post
                                 val cc = content ?: return@post
                                 if (dir > 0) {
                                     if (chapter + 1 < cc.chapterCount) load(chapter + 1, 0.0)
                                     else {
-                                        scope.launch(Dispatchers.IO) { Library.update(ctx, bookId) { it.copy(finished = true, progress = 1.0) } }
+                                        saveProgress(finished = true)
                                         Toast.makeText(ctx, "已经读到最后了", Toast.LENGTH_SHORT).show()
                                     }
                                 } else {
@@ -416,6 +427,7 @@ fun ReaderScreen(bookId: String, onBack: () -> Unit) {
             onClick = { load(chapter, fraction) },
             modifier = Modifier.align(Alignment.Center),
         ) { Text("章节加载失败，点击重试", color = fg) }
+        illustration?.let { ReaderImageDialog(c, it) { illustration = null } }
 
         if (menu && panel == Panel.NONE) ReaderMenu(
             title = book?.title ?: "", bookPct = ReadLogic.bookFraction(chapterWeights, chapter, fraction),

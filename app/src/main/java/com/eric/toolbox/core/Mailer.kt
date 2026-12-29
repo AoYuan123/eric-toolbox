@@ -20,7 +20,7 @@ import java.util.TimeZone
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
-/** 一个收件人：收哪些类别的提醒（gold 金价 / trials 临床试验 / system 系统）。 */
+/** 一个收件人：收哪些类别的提醒（gold 金价 / system 系统）。 */
 data class MailRecipient(val address: String, val note: String, val categories: Set<String>)
 
 data class MailConfig(
@@ -39,7 +39,7 @@ data class MailConfig(
 object Mailer {
     const val HOST = "smtp.qq.com"
     const val PORT = 465
-    val CATEGORIES = linkedMapOf("gold" to "金价", "trials" to "临床试验", "system" to "系统")
+    val CATEGORIES = linkedMapOf("gold" to "金价", "system" to "系统")
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

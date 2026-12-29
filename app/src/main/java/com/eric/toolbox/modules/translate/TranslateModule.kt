@@ -27,6 +27,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -63,7 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-/** 翻译：中英互译（百度翻译，与临床试验、读书共用设置和额度）+ 用系统语音引擎朗读（逐句高亮）。 */
+/** 翻译：中英互译（百度翻译，与读书共用设置和额度）+ 用系统语音引擎朗读（逐句高亮）。 */
 object TranslateModule : ToolModule {
     override val id = "translate"
     override val name = "翻译"
@@ -145,6 +148,7 @@ private fun TranslateScreen(onBack: () -> Unit) {
     var output by remember { mutableStateOf(p.getString("last_out", "") ?: "") }
     var outLang by remember { mutableStateOf(p.getString("last_to", "en") ?: "en") }
     var busy by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
     var rate by remember { mutableFloatStateOf(p.getFloat("rate", 1.0f)) }
     var history by remember { mutableStateOf(TranslateLogic.historyFromJson(p.getString("history", "[]"))) }
@@ -196,7 +200,33 @@ private fun TranslateScreen(onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TopBar("翻译", onBack) { Text("本月已用 ${"%.1f".format(Translator.monthUsed(ctx) / 10000.0)} 万字", color = C.Muted, fontSize = 12.sp, modifier = Modifier.padding(end = 6.dp)) }
+        TopBar("翻译", onBack) { TextButton(onClick = { settingsOpen = true }) { Text("翻译设置", color = C.Gold) } }
+        if (settingsOpen) {
+            var appId by remember { mutableStateOf(Translator.appId(ctx)) }
+            var key by remember { mutableStateOf("") }
+            var limit by remember { mutableStateOf(Translator.cap(ctx).toString()) }
+            AlertDialog(
+                onDismissRequest = { settingsOpen = false },
+                title = { Text("百度翻译设置") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(appId, { appId = it }, label = { Text("APP ID") }, singleLine = true)
+                        OutlinedTextField(key, { key = it }, label = { Text(if (Translator.hasKey(ctx)) "新密钥（可留空）" else "密钥") },
+                            singleLine = true, visualTransformation = PasswordVisualTransformation())
+                        OutlinedTextField(limit, { limit = it }, label = { Text("每月字符上限") }, singleLine = true)
+                        Text("本月已用 ${Translator.monthUsed(ctx)} 字符")
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = (limit.toIntOrNull() ?: 0) in 10_000..1_000_000, onClick = {
+                        Translator.setCredentials(ctx, appId, key.ifBlank { null })
+                        limit.toIntOrNull()?.let { Translator.setCap(ctx, it) }
+                        settingsOpen = false
+                    }) { Text("保存") }
+                },
+                dismissButton = { TextButton(onClick = { settingsOpen = false }) { Text("取消") } },
+            )
+        }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // 方向
             Row(Modifier.fillMaxWidth().background(C.Surface, RoundedCornerShape(14.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -21,17 +21,7 @@
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
 
-    <!--
-        明文 http：这里刻意保持 true（2026-11-01 用户拍板，不是手误，别顺手改回 false）。
-
-        原因：影视板块的数据源由用户自己填写，而市面上的采集站绝大多数只有 http。
-        关掉它等于把影视板块废掉一半。这是 Android P 之后所有 TVBox 类壳子的共同选择：
-        源既然是用户挑的，风险由用户承担。
-
-        代价要认：http 源的传输内容没有加密，同一局域网内的中间人能看到。
-        替代方案（运行时域名白名单）在 Android 上做不到 —— usesCleartextTraffic 只能编译期决定，
-        静态 domain 名单又要求每换一个源就改代码重发版，对这个 App 不成立。
-    -->
+    <!-- 内置浏览器和国图古籍入口仍支持部分 HTTP 网页。 -->
     <!-- Android 11+ 软件包可见性：不声明就连不上手机的语音引擎（11-07 真机朗读、发音没声音） -->
     <queries>
         <intent>
@@ -63,17 +53,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 影视播放页：全屏横屏，跟随旋转重建由 configChanges 自行处理 -->
-        <activity
-            android:name=".modules.vod.PlayerActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|density|uiMode"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:screenOrientation="landscape"
-            android:supportsPictureInPicture="true"
-            android:theme="@style/Theme.EricToolbox" />
-
-        <!-- 内置浏览器：全工程的网页（新闻原文、法律条文、临床试验、Z-Library…）都在这里打开，
+        <!-- 内置浏览器：全工程的网页（新闻原文、法律条文、Z-Library…）都在这里打开，
              不再跳外部浏览器。configChanges 是为了旋转时不重建 Activity，否则网页会被重新加载。 -->
         <activity
             android:name=".modules.browser.BrowserActivity"

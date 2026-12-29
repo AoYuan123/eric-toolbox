@@ -235,7 +235,7 @@ fun MineScreen(go: (Route) -> Unit) {
                             if (I18n.setting == k) Text("✓", color = C.Gold, fontSize = 16.sp)
                         }
                     }
-                    Text(tr("V2.0 新页面已全部双语；金价、读书、临床试验等页面在后续版本补英文。", "New V2.0 screens are bilingual; older screens will follow."), color = C.Muted, fontSize = 12.sp)
+                    Text(tr("V2.0 新页面已全部双语；金价、读书等页面在后续版本补英文。", "New V2.0 screens are bilingual; older screens will follow."), color = C.Muted, fontSize = 12.sp)
                 }
             },
         )

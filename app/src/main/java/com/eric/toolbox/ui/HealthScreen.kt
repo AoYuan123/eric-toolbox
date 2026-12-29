@@ -50,7 +50,6 @@ import com.eric.toolbox.core.Notifier
 import com.eric.toolbox.modules.ai.AiStore
 import com.eric.toolbox.modules.ai.AiTools
 import com.eric.toolbox.modules.gold.GoldModule
-import com.eric.toolbox.modules.trials.TrialModule
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -79,9 +78,6 @@ private fun localChecks(ctx: Context): List<Check> {
     out += Check(tr("金价数据", "Gold data"),
         if (gs.lastOkMs > 0) tr("上次成功 ${t(gs.lastOkMs)}", "Last OK ${t(gs.lastOkMs)}") + (gs.error?.let { tr("；部分出错：", "; errors: ") + it.take(80) } ?: "") else tr("本次打开还没取到", "Not fetched yet"),
         when { gs.lastOkMs > 0 && gs.error == null -> Lv.OK; gs.lastOkMs > 0 -> Lv.WARN; else -> Lv.INFO })
-    val subs = TrialModule.subs(ctx); val errs = subs.count { it.lastError != null }
-    out += Check(tr("临床试验", "Trials"), tr("${subs.size} 组关注 · 上次检查 ${t(TrialModule.lastRun(ctx))}", "${subs.size} watches · last ${t(TrialModule.lastRun(ctx))}") + if (errs > 0) tr(" · $errs 组出错", " · $errs errors") else "",
-        if (errs > 0) Lv.WARN else Lv.OK)
     val engine = Settings.Secure.getString(ctx.contentResolver, "tts_default_synth").orEmpty()
     out += Check(tr("语音引擎（朗读）", "TTS engine"), engine.ifBlank { tr("未知", "Unknown") }, if (engine.isBlank()) Lv.WARN else Lv.OK)
     val asr = SpeechRecognizer.isRecognitionAvailable(ctx)

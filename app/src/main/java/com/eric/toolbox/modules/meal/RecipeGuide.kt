@@ -21,6 +21,21 @@ internal fun Recipe.ingredientsFor(people: Int): List<Pair<String, String>> =
 
 private val measurableIngredient = Regex("""(约\s*)?(\d+(?:\.\d+)?)(毫升|千克|克|大勺|小勺|个|只|根|颗|片|朵|瓣|枚|张|粒)\s*(可选)?""")
 
+internal fun shoppingList(recipes: List<Recipe>, portions: Map<String, Int>, people: Int): Map<String, String> {
+    val ingredients = recipes.flatMap { recipe ->
+        recipe.ingredientsFor(people * (portions[recipe.id] ?: 0))
+    }
+    return ingredients.groupBy({ it.first }, { it.second }).mapValues { (_, amounts) ->
+        val numeric = amounts.mapNotNull { measurableIngredient.matchEntire(it) }
+        val totals = numeric.groupBy { it.groupValues[3] to it.groupValues[4] }.map { (unit, values) ->
+            val sum = values.fold(BigDecimal.ZERO) { total, item -> total + item.groupValues[2].toBigDecimal() }
+            val approximate = if (values.any { it.groupValues[1].isNotEmpty() }) "约" else ""
+            "$approximate${sum.stripTrailingZeros().toPlainString()}${unit.first}${unit.second}"
+        }
+        (totals + amounts.filter { it.isNotBlank() && !measurableIngredient.matches(it) }.distinct()).joinToString(" ＋ ")
+    }
+}
+
 internal data class RecipeGuide(val nutrition: String, val pairing: String)
 
 private fun guide(nutrition: String, pairing: String) = RecipeGuide(nutrition, pairing)

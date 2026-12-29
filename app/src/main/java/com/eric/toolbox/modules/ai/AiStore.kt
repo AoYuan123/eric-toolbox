@@ -17,10 +17,8 @@ object AiStore {
 
     val GROUPS = linkedMapOf(
         "gold" to ("实时金价" to "查价格；改档位、上涨提醒、刷新设置"),
-        "trials" to ("临床试验" to "查变化；加关注（先预览）、开关监控"),
         "read" to ("读书" to "看书架、接着听、暂停、语速、生词情况"),
         "translate" to ("翻译" to "翻译文字（用百度翻译额度）"),
-        "datecalc" to ("日期计算" to "算间隔、工作日、农历"),
         "global" to ("全局" to "主题、首页排序、检查更新、看记录"),
         "web" to ("联网搜索" to "搜网页、打开网页并带来源（DeepSeek，每次约 5 厘）"),
     )

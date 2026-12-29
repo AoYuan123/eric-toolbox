@@ -10,7 +10,7 @@ import java.util.concurrent.Semaphore
 internal object ReaderImages {
     private val decoders = Semaphore(2)
 
-    fun open(book: BookContent, path: String): BookContent.AssetStream? {
+    fun open(book: BookContent, path: String, detail: Boolean = false): BookContent.AssetStream? {
         val asset = book.openAsset(path) ?: return null
         if (asset.mime != "image/png" && asset.mime != "image/jpeg") return asset
 
@@ -19,7 +19,7 @@ internal object ReaderImages {
             asset.stream.use { stream ->
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeStream(stream, null, bounds)
-                val sample = sampleSize(bounds.outWidth, bounds.outHeight)
+                val sample = sampleSize(bounds.outWidth, bounds.outHeight, detail)
                 if (sample == 1) return@use book.openAsset(path)
                 decoders.acquire()
                 try {
@@ -48,11 +48,13 @@ internal object ReaderImages {
         }
     }
 
-    fun sampleSize(width: Int, height: Int): Int {
+    fun sampleSize(width: Int, height: Int, detail: Boolean = false): Int {
         if (width <= 0 || height <= 0) return 1
         var sample = 1
-        while (maxOf(width, height) / sample > 1800 ||
-            (width.toLong() / sample) * (height.toLong() / sample) > 1_800_000L
+        val maxSide = if (detail) 3200 else 1800
+        val maxPixels = if (detail) 7_000_000L else 1_800_000L
+        while (maxOf(width, height) / sample > maxSide ||
+            (width.toLong() / sample) * (height.toLong() / sample) > maxPixels
         ) {
             sample *= 2
         }

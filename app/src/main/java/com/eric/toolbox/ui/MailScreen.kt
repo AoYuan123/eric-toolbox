@@ -152,7 +152,7 @@ fun MailScreen(onBack: () -> Unit) {
         testMsg?.let { Text(it, color = C.Muted, fontSize = 12.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 4.dp)) }
 
         Text(
-            "· 和手机通知一样，只在提醒时段发送（金价、临床试验各自按时段规则）。\n" +
+            "· 和手机通知一样，只在提醒时段发送。\n" +
                 "· 每个收件人单独发一封，彼此看不到对方地址。\n" +
                 "· 发送失败会自动重试 3 次，仍失败就记进「记录」页。\n" +
                 "· 手机上装 QQ 邮箱 App 并开启新邮件通知，就能第一时间看到。",

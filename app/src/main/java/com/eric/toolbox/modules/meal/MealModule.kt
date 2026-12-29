@@ -92,6 +92,10 @@ private fun MealScreen(onBack: () -> Unit) {
     var people by remember { mutableIntStateOf(2) }
     var meal by remember { mutableStateOf("午餐") }
     var note by remember { mutableStateOf("") }
+    var onHand by remember { mutableStateOf(emptySet<String>()) }
+    var recordedMenu by remember { mutableStateOf<Triple<Map<String, Int>, Int, String>?>(null) }
+
+    fun allowed(recipe: Recipe) = mode == "全家" || recipe.everyday
 
     fun saveCart(value: Map<String, Int>) {
         cart = value
@@ -99,12 +103,13 @@ private fun MealScreen(onBack: () -> Unit) {
     }
 
     fun adjust(recipe: Recipe, change: Int) {
+        if (!allowed(recipe)) return
         val amount = ((cart[recipe.id] ?: 0) + change).coerceIn(0, 99)
         saveCart(if (amount == 0) cart - recipe.id else cart + (recipe.id to amount))
     }
 
     fun suggestions(): List<Recipe> {
-        val pool = recipes.filter { mode == "全家" || it.everyday }
+        val pool = recipes.filter(::allowed)
         val desired = listOf("荤菜", "素菜", if (withStaple) "主食" else "汤类")
         return desired.filterNot { type -> pool.any { it.category == type && it.id in cart } }.mapNotNull { type ->
             pool.filter { it.category == type && it.id !in cart && it.id !in last }.randomOrNull()
@@ -123,9 +128,12 @@ private fun MealScreen(onBack: () -> Unit) {
         }
     }
 
-    val selected = recipes.filter { (cart[it.id] ?: 0) > 0 }
+    val selected = recipes.filter { (cart[it.id] ?: 0) > 0 && allowed(it) }
+    val excluded = recipes.count { (cart[it.id] ?: 0) > 0 && !allowed(it) }
+    val currentPortions = cart.filterKeys { id -> selected.any { it.id == id } }
+    val menuKey = Triple(currentPortions, people, meal)
     val matches = recipes.filter { recipe ->
-        (mode == "全家" || recipe.everyday) && listOf(recipe.name, recipe.ingredients, recipe.description)
+        allowed(recipe) && listOf(recipe.name, recipe.ingredients, recipe.description)
             .any { it.contains(search.trim(), ignoreCase = true) }
     }
     fun group(name: String): List<Recipe> = when (name) {
@@ -212,9 +220,17 @@ private fun MealScreen(onBack: () -> Unit) {
                     for (item in selected) {
                         RecipeRow(item, cart[item.id] ?: 0, counts[item.id] ?: 0, { detail = item }, { adjust(item, it) })
                     }
-                    Text("备菜清单 · 用量按每份列出")
-                    for (item in selected) {
-                        Text("${item.name} ×${cart[item.id]}：${item.ingredients}", fontSize = 13.sp)
+                    if (excluded > 0) Text("已按当前模式筛掉 $excluded 道菜", fontSize = 13.sp)
+                    val shopping = remember(selected, currentPortions, people) { shoppingList(selected, currentPortions, people) }
+                    Text("采购清单 · 按人数和份数汇总")
+                    Text("勾选家里已有的食材", fontSize = 12.sp)
+                    for ((item, amount) in shopping) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(item in onHand, {
+                                onHand = if (it) onHand + item else onHand - item
+                            })
+                            Text(listOf(item, amount).filter(String::isNotBlank).joinToString("　"), fontSize = 13.sp)
+                        }
                     }
                     OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("口味备注或家里已有食材") })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -227,20 +243,26 @@ private fun MealScreen(onBack: () -> Unit) {
                             selected.forEach { item ->
                                 appendLine("${item.name} ×${cart[item.id]}份")
                                 if (includeSteps) {
-                                    appendLine("每份食材：${item.ingredients}")
+                                    appendLine(item.ingredientsFor(people * (currentPortions[item.id] ?: 1))
+                                        .joinToString("、") { (name, amount) -> "$name $amount".trim() })
                                     appendLine(item.instructions())
                                 }
                             }
+                            val buy = shopping.filterKeys { it !in onHand }
+                            if (buy.isNotEmpty()) appendLine("需要买：${buy.entries.joinToString("、") { "${it.key} ${it.value}".trim() }}")
+                            if (shopping.keys.any { it in onHand }) appendLine("家里已有：${shopping.keys.filter { it in onHand }.joinToString("、")}")
                             if (note.isNotBlank()) appendLine("备注：$note")
                         }
                         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, share)
-                        runCatching { context.startActivity(Intent.createChooser(send, "分享菜单")) }.onSuccess {
-                            last = cart.filterKeys { id -> selected.any { it.id == id } }
+                        runCatching { context.startActivity(Intent.createChooser(send, "分享菜单")) }
+                    }) { Text("分享菜单") }
+                    OutlinedButton(enabled = selected.isNotEmpty() && recordedMenu != menuKey, onClick = {
+                            last = currentPortions
                             counts = counts + last.mapValues { (id, _) -> (counts[id] ?: 0) + 1 }
                             prefs.edit().putString("last", JSONObject(last).toString())
                                 .putString("counts", JSONObject(counts).toString()).apply()
-                        }
-                    }) { Text("分享菜单") }
+                            recordedMenu = menuKey
+                    }) { Text(if (recordedMenu == menuKey) "已记入点菜记录" else "记为本次点菜") }
                 }
                 tab == "随机吃什么" -> Column(body.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -266,7 +288,7 @@ private fun MealScreen(onBack: () -> Unit) {
                 tab == "菜品管理" -> LazyColumn(body, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         Button(onClick = {
-                            editor = Recipe(UUID.randomUUID().toString(), "", "荤菜", 20, "", "", "", everyday = false)
+                            editor = Recipe(UUID.randomUUID().toString(), "", "荤菜", 20, "", "", "")
                         }) { Text("新增菜品") }
                     }
                     items(recipes, key = { it.id }) { item ->
@@ -468,6 +490,7 @@ private fun RecipeEditor(recipe: Recipe, close: () -> Unit, save: (Recipe) -> Un
     var steps by remember(recipe.id) { mutableStateOf(recipe.steps.replace("｜", "\n")) }
     var photo by remember(recipe.id) { mutableStateOf(recipe.photo) }
     var local by remember(recipe.id) { mutableStateOf(recipe.local) }
+    var everyday by remember(recipe.id) { mutableStateOf(recipe.everyday) }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -485,6 +508,7 @@ private fun RecipeEditor(recipe: Recipe, close: () -> Unit, save: (Recipe) -> Un
                 }
                 if (photo.isNotBlank()) DishPhoto(recipe.copy(photo = photo), Modifier.size(72.dp))
                 FilterChip(local, { local = !local }, { Text("家乡菜") })
+                FilterChip(everyday, { everyday = !everyday }, { Text("在孕期和产后模式显示") })
                 for (item in dishCategories) FilterChip(category == item, { category = item }, { Text(item) })
                 OutlinedTextField(minutes, { minutes = it }, label = { Text("预计分钟") })
                 OutlinedTextField(ingredients, { ingredients = it }, label = { Text("每份食材（约2人）") })
@@ -497,7 +521,7 @@ private fun RecipeEditor(recipe: Recipe, close: () -> Unit, save: (Recipe) -> Un
                 enabled = name.isNotBlank() && ingredients.isNotBlank() && steps.isNotBlank() && time != null && time in 1..1440,
                 onClick = {
                     save(recipe.copy(name = name.trim(), category = category, minutes = time ?: 20,
-                        ingredients = ingredients.trim(), photo = photo, local = local, steps = steps.lines().map(String::trim)
+                        ingredients = ingredients.trim(), photo = photo, local = local, everyday = everyday, steps = steps.lines().map(String::trim)
                             .filter(String::isNotEmpty).joinToString("｜")))
                 },
             ) { Text("保存") }

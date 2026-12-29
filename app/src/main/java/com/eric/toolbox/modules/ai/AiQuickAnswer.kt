@@ -4,18 +4,17 @@ import android.content.Context
 import com.eric.toolbox.core.AlertLog
 import com.eric.toolbox.modules.english.EnglishStore
 import com.eric.toolbox.modules.gold.GoldModule
-import com.eric.toolbox.modules.trials.TrialModule
 import com.eric.toolbox.ui.tr
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * 本地快答：短而明确的问题（问金价、看提醒、背词进度、试验变化、DeepSeek 余额）直接用百宝箱自己的数据回答，
+ * 本地快答：短而明确的问题（问金价、看提醒、背词进度、DeepSeek 余额）直接用百宝箱自己的数据回答，
  * 不调用大模型、不要密钥、不花钱。只有带“改/设/提醒我”等动作词或较长的句子才交给 AI。
  */
 object AiQuickAnswer {
-    enum class Kind { GOLD, RECORDS, ENGLISH, TRIALS, BALANCE }
+    enum class Kind { GOLD, RECORDS, ENGLISH, BALANCE }
 
     private val ACTION = Regex("改|设|设置|帮我|提醒我|加|删|换|切|为什么|怎么|分析|预测|新闻|原因|set|change|why|add")
 
@@ -27,7 +26,6 @@ object AiQuickAnswer {
             Regex("余额|balance").containsMatchIn(t) -> Kind.BALANCE
             Regex("提醒|记录|alert").containsMatchIn(t) -> Kind.RECORDS
             Regex("生词|单词|背词|复习|words|review").containsMatchIn(t) -> Kind.ENGLISH
-            Regex("试验|临床|trial").containsMatchIn(t) -> Kind.TRIALS
             else -> null
         }
     }
@@ -57,10 +55,6 @@ object AiQuickAnswer {
             .ifEmpty { tr("还没有提醒记录", "No alerts yet") }
         Kind.ENGLISH -> tr("今天已练 %d 个；到期复习 %d 个，今天还能学新词 %d 个；连续 %d 天。", "Done %d today; %d due; %d new left; %d-day streak.").format(
             EnglishStore.doneToday(ctx), EnglishStore.dueCount(ctx), (EnglishStore.newLimit(ctx) - EnglishStore.newToday(ctx)).coerceAtLeast(0), EnglishStore.streak(ctx))
-        Kind.TRIALS -> {
-            val ch = TrialModule.changes(ctx).sortedByDescending { it.atMs }.take(5)
-            if (ch.isEmpty()) tr("关注的临床试验暂无变化记录", "No trial updates") else ch.joinToString("\n") { "${it.nct} ${it.detail}" }
-        }
         Kind.BALANCE -> AiTools.balance(ctx)?.let { b -> tr("DeepSeek 余额：%s %s（赠送 %s，充值 %s）", "DeepSeek balance: %s %s (granted %s, topped up %s)").format(b.total, b.currency, b.granted, b.toppedUp) }
             ?: tr("还没有保存 DeepSeek 密钥", "No DeepSeek key saved")
     }

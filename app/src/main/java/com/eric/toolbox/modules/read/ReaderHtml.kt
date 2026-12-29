@@ -181,6 +181,10 @@ object ReaderHtml {
             if(!moved && dt<350){
               var el=document.elementFromPoint(t.clientX,t.clientY), mk=el && el.closest ? el.closest('mark.__hl') : null;
               if(mk){ R.hl(mk.getAttribute('data-id')); return; }
+              if(el && el.localName==='img'){
+                var src=el.currentSrc || el.src;
+                if(src.indexOf('https://book.local/')===0){ R.image(src,seq); return; }
+              }
               if(tapLook){ var h=hit(t.clientX,t.clientY); if(h && h.word){ R.word(JSON.stringify(h)); return; } }
               var x=t.clientX/W();
               if(sides && x<0.3){ __prev(); } else if(sides && x>0.7){ __next(); } else { R.tap(1); }

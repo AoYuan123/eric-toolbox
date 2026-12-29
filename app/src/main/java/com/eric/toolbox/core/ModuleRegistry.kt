@@ -3,16 +3,12 @@ package com.eric.toolbox.core
 import android.content.Context
 import com.eric.toolbox.modules.ai.AiModule
 import com.eric.toolbox.modules.browser.BrowserModule
-import com.eric.toolbox.modules.datecalc.DateCalcModule
 import com.eric.toolbox.modules.english.EnglishModule
 import com.eric.toolbox.modules.family.FamilyModule
 import com.eric.toolbox.modules.gold.GoldModule
 import com.eric.toolbox.modules.meal.MealModule
-import com.eric.toolbox.modules.pan.PanModule
 import com.eric.toolbox.modules.read.ReadModule
 import com.eric.toolbox.modules.translate.TranslateModule
-import com.eric.toolbox.modules.trials.TrialModule
-import com.eric.toolbox.modules.vod.VodModule
 import com.eric.toolbox.modules.zlib.ZlibModule
 
 /**
@@ -21,12 +17,8 @@ import com.eric.toolbox.modules.zlib.ZlibModule
 object ModuleRegistry {
     val all: List<ToolModule> = listOf(
         GoldModule,
-        TrialModule,
-        DateCalcModule,
         ReadModule,
         TranslateModule,
-        PanModule,
-        VodModule,
         ZlibModule,
         BrowserModule, // 内置浏览器：必应搜索，站内打开，不跳系统浏览器
         FamilyModule, // 记忆绳：孕期到成长的照片/视频/录音

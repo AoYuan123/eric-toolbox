@@ -24,10 +24,11 @@ object Store {
     fun exportJson(ctx: Context): String {
         val root = JSONObject()
         root.put("format", 1)
-        for (name in allNames()) {
+        for (name in allNames() + "mod_trials") {
             val p = ctx.getSharedPreferences(name, Context.MODE_PRIVATE)
             val obj = JSONObject()
             for ((k, v) in p.all) {
+                if (name == "mod_trials" && !k.startsWith("tr_")) continue
                 val entry = JSONObject()
                 when (v) {
                     is String -> { entry.put("t", "s"); entry.put("v", v) }
@@ -53,7 +54,14 @@ object Store {
         // 先完整校验一遍，再写入
         val plan = mutableListOf<Pair<String, JSONObject>>()
         for (name in root.keys()) {
-            if (name == "format") continue
+            if (name in setOf("format", "mod_datecalc", "mod_pan", "mod_vod")) continue
+            if (name == "mod_trials") {
+                val old = root.getJSONObject(name)
+                val translation = JSONObject()
+                for (key in old.keys()) if (key.startsWith("tr_")) translation.put(key, old.get(key))
+                if (translation.length() > 0) plan += name to translation
+                continue
+            }
             require(name in names) { "未知的数据分区：$name" }
             plan += name to root.getJSONObject(name)
         }

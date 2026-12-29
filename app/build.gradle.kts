@@ -70,13 +70,10 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // 影视板块：播放器 + 海报加载
     // Media3 1.9+ 要求 compileSdk 36，本工程锁在 35（AGP 8.7.3 官方推荐上限也是 35），
     // 所以停在 1.6.1——这个版本的播放器 API 与我们要用的完全一致，不要随手升。
     val media3 = "1.6.1"
     implementation("androidx.media3:media3-exoplayer:$media3")
-    implementation("androidx.media3:media3-exoplayer-hls:$media3")
-    implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     // 记忆绳 › 做片子：把照片和短片混排渲染成一个 mp4，本地编码，不联网
     implementation("androidx.media3:media3-transformer:$media3")
@@ -85,13 +82,6 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     // 读书 › 听书：通知栏/锁屏播放控制、耳机按键（MediaSessionCompat + MediaStyle）
     implementation("androidx.media:media:1.7.0")
-
-    // 影视板块：TVBox 的 Spider 插件运行时。
-    // 这些 jar 是照 TVBox 的类签名编译的，运行时必须能解析到 okhttp3 / gson，
-    // 否则一加载就 NoClassDefFoundError。okhttp 本来就被 Coil 带进来了，
-    // 这里显式声明是为了锁住版本（3.x 与 4.x 的类名/方法签名一致，jar 都能用）。
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.google.code.gson:gson:2.10.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

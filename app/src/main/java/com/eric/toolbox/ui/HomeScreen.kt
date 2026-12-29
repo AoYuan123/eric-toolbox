@@ -51,7 +51,6 @@ import com.eric.toolbox.modules.english.EnglishStore
 import com.eric.toolbox.modules.gold.GoldModule
 import com.eric.toolbox.modules.read.Library
 import com.eric.toolbox.modules.read.Listen
-import com.eric.toolbox.modules.trials.TrialModule
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,10 +59,8 @@ import java.util.Locale
 /** 模块显示名（中英）。 */
 fun moduleName(m: ToolModule): String = when (m.id) {
     "gold" -> tr("实时金价", "Gold")
-    "trials" -> tr("临床试验", "Trials")
     "read" -> tr("读书", "Reading")
     "translate" -> tr("翻译", "Translate")
-    "datecalc" -> tr("日期计算", "Dates")
     "browser" -> tr("浏览器", "Browser")
     "english" -> tr("学英语", "English")
     "ai" -> tr("AI 管家", "AI")
@@ -95,7 +92,7 @@ fun HomeScreen(go: (Route) -> Unit) {
             EnglishTile(Modifier.weight(1f), tick) { go(Route.English) }
             ListenTile(Modifier.weight(1f)) { go(Route.Module("read")) }
         }
-        val tools = ModuleRegistry.visibleOrdered(ctx).filter { it.id !in setOf("gold", "trials", "english", "ai", "translate") }
+        val tools = ModuleRegistry.visibleOrdered(ctx).filter { it.id !in setOf("gold", "english", "ai", "translate") }
         if (tools.isNotEmpty()) {
             Caption(tr("工具", "Tools"), Modifier.padding(start = 4.dp, top = 4.dp))
             tools.chunked(4).forEach { row ->
@@ -111,7 +108,6 @@ fun HomeScreen(go: (Route) -> Unit) {
                 }
             }
         }
-        if ("trials" in visible) TrialsTile(tick) { go(Route.Module("trials")) }
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -248,24 +244,6 @@ private fun ListenTile(modifier: Modifier, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(8.dp))
             Caption(if (Listen.playing) tr("朗读中", "Playing") else tr("接着听", "Resume"))
-        }
-    }
-}
-
-@Composable
-private fun TrialsTile(tick: Long, onClick: () -> Unit) {
-    val ctx = LocalContext.current
-    val seen = remember(tick) { Store.global(ctx).getLong("trials_seen", 0L) }
-    val fresh = remember(tick) { TrialModule.changes(ctx).count { it.atMs > seen } }
-    val subs = remember(tick) { TrialModule.subs(ctx).size }
-    Tile(onClick = { Store.global(ctx).edit().putLong("trials_seen", System.currentTimeMillis()).apply(); onClick() }) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(9.dp).background(if (fresh > 0) C.Gold else C.Line, CircleShape))
-            Column(Modifier.weight(1f)) {
-                Text(if (fresh > 0) tr("临床试验有 $fresh 项新变化", "$fresh new trial updates") else tr("临床试验暂无新变化", "No new trial updates"), color = C.Text, fontSize = 14.sp)
-                Caption(tr("关注 $subs 组 · 每天 9:00 / 18:00 检查", "$subs watches · checked 9:00 / 18:00"))
-            }
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = C.Muted)
         }
     }
 }
