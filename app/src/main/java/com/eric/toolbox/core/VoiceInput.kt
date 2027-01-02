@@ -76,12 +76,26 @@ class VoiceInput(
         main.removeCallbacksAndMessages(null)
         this.hold = hold; holding = hold; finished = false
         done.setLength(0); last = ""; errs = 0
-        listen()
-        return true
+        return listen()
     }
 
-    private fun listen() {
-        val r = rec ?: SpeechRecognizer.createSpeechRecognizer(ctx).also { rec = it }
+    private fun listen(): Boolean = try {
+        beginListening()
+        true
+    } catch (_: SecurityException) {
+        cancel()
+        onError(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
+        false
+    } catch (_: RuntimeException) {
+        destroy()
+        onError(SpeechRecognizer.ERROR_CLIENT)
+        false
+    }
+
+    private fun beginListening() {
+        // Use a fresh recognizer per segment so late callbacks from a previous segment cannot stop the current one.
+        rec?.destroy()
+        val r = SpeechRecognizer.createSpeechRecognizer(ctx).also { rec = it }
         val my = ++session
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(p: Bundle?) {}
@@ -101,7 +115,7 @@ class VoiceInput(
             }
             override fun onError(e: Int) {
                 if (my != session) return
-                if (holding) {
+                if (holding && e in setOf(SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_RECOGNIZER_BUSY)) {
                     // 还按着：没听到、超时、引擎忙都不算失败，歇一下接着听；连续出错 6 次才放弃
                     errs++
                     if (errs <= 6) { segmentEnded(last, retryDelay = 300); return }
@@ -131,9 +145,22 @@ class VoiceInput(
     fun stop() {
         if (finished) return
         holding = false
-        rec?.stopListening()
+        if (runCatching { rec?.stopListening() }.isFailure) {
+            deliver(joined(last))
+            return
+        }
         main.postDelayed({ deliver(joined(last)) }, 2500)
     }
 
-    fun destroy() { holding = false; finished = true; session++; main.removeCallbacksAndMessages(null); rec?.destroy(); rec = null }
+    fun cancel() {
+        holding = false; finished = true; session++
+        main.removeCallbacksAndMessages(null)
+        runCatching { rec?.cancel() }
+    }
+
+    fun destroy() {
+        cancel()
+        runCatching { rec?.destroy() }
+        rec = null
+    }
 }

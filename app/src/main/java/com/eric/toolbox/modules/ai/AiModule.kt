@@ -18,6 +18,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -166,7 +172,7 @@ private fun AiChat(onBack: () -> Unit, openSettings: () -> Unit, openHistory: ()
     LaunchedEffect(Unit) { AiAgent.load(app) }
     val s = remember(AiAgent.busy, AiAgent.replied) { AiStore.settings(app) }
     val cost = remember(AiAgent.busy, AiAgent.replied) { AiStore.monthCost(app) }
-    var input by remember { mutableStateOf("") }
+    var input by remember { mutableStateOf(AiAgent.voiceDraft.also { AiAgent.voiceDraft = "" }) }
     var undoTick by remember { mutableIntStateOf(0) }
     val logs = remember(undoTick, AiAgent.history.size) { AiStore.logs(app).associateBy { it.id } }
     val list = rows(AiAgent.history)
@@ -186,24 +192,29 @@ private fun AiChat(onBack: () -> Unit, openSettings: () -> Unit, openHistory: ()
 
     // ---- 按住说话 ----
     var listening by remember { mutableStateOf(false) }
+    var holdingVoice by remember { mutableStateOf(false) }
     var partial by remember { mutableStateOf("") }
+    var voiceMessage by remember { mutableStateOf("") }
+    val haptic = LocalHapticFeedback.current
+    val voiceScale by animateFloatAsState(if (holdingVoice) 1.22f else 1f, label = "麦克风按压")
     val voice = remember {
         VoiceInput(app, "zh-CN",
             onPartial = { partial = it },
             onFinal = { text ->
-                listening = false; partial = ""
+                listening = false; holdingVoice = false; partial = ""; voiceMessage = ""
                 if (AiStore.settings(app).voiceAutoSend) AiAgent.send(app, text) else input = (input + text)
             },
             onError = { e ->
-                listening = false; partial = ""
+                listening = false; holdingVoice = false; partial = ""
                 val msg = when (e) {
                     VoiceInput.NOTHING, SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "没听清，再按住说一次"
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "语音识别要联网，检查一下网络"
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "没有麦克风权限"
-                    SpeechRecognizer.ERROR_CLIENT -> null
+                    SpeechRecognizer.ERROR_CLIENT -> "系统语音识别未启动，请重试或使用键盘语音"
                     else -> "语音识别出错（代码 $e）"
                 }
-                msg?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
+                voiceMessage = msg
+                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
             })
     }
     DisposableEffect(Unit) { onDispose { voice.destroy() } }
@@ -213,22 +224,28 @@ private fun AiChat(onBack: () -> Unit, openSettings: () -> Unit, openHistory: ()
     }
     /** hold=true：按住说话，松手才发（停顿不会提前结束）。 */
     fun startListen(hold: Boolean = false): Boolean {
+        if (listening || AiAgent.busy || AiAgent.pending != null) {
+            if (!listening) voiceMessage = "请先等当前回复或操作结束"
+            return false
+        }
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            voiceMessage = "允许麦克风后，再按住说话"
             permLauncher.launch(Manifest.permission.RECORD_AUDIO); return false
         }
         val available = VoiceInput.available(ctx)
         AiStore.prefs(app).edit().putBoolean("asr_available", available).putLong("asr_checked", System.currentTimeMillis()).apply()
         if (!available) {
+            voiceMessage = "系统语音服务不可用，可用键盘语音输入"
             Toast.makeText(ctx, "这台手机没有系统语音识别服务。可以点输入框，用输入法键盘上的语音输入", Toast.LENGTH_LONG).show()
             return false
         }
         tts.value?.stop()
-        partial = ""; listening = true
-        return voice.start(hold)
+        partial = ""; voiceMessage = ""
+        listening = voice.start(hold)
+        return listening
     }
 
-    LaunchedEffect(Unit) { if (AiAgent.voiceOnOpen) { AiAgent.voiceOnOpen = false; startListen() } }
-
+    val startHeldVoice by rememberUpdatedState<() -> Boolean> { startListen(hold = true) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             TopBarBack(onBack)
@@ -305,12 +322,19 @@ private fun AiChat(onBack: () -> Unit, openSettings: () -> Unit, openHistory: ()
         }
 
         Column(Modifier.fillMaxWidth().background(C.Surface).padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (listening) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(10.dp).background(Red, CircleShape))
-                Text(if (partial.isBlank()) "正在听…  松开发送" else partial, color = C.Text, fontSize = 14.sp, maxLines = 2)
+            Row(Modifier.fillMaxWidth().height(42.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (holdingVoice) Box(Modifier.size(8.dp).background(Red, CircleShape))
+                val status = when {
+                    voiceMessage.isNotBlank() -> voiceMessage
+                    partial.isNotBlank() -> partial
+                    holdingVoice -> "正在听，松开结束"
+                    listening -> "正在识别…"
+                    else -> ""
+                }
+                Text(status, color = C.Text, fontSize = 13.sp, maxLines = 2)
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("今天金价", "有新试验吗", "继续听书", "生词要复习吗", "最近的提醒").forEach { q ->
+                listOf("今天金价", "继续听书", "生词要复习吗", "最近的提醒").forEach { q ->
                     Text(q, color = C.Muted, fontSize = 12.sp, modifier = Modifier.border(1.dp, C.Line, RoundedCornerShape(16.dp))
                         .clickable(enabled = !AiAgent.busy && AiAgent.pending == null) { AiAgent.send(app, q) }.padding(horizontal = 10.dp, vertical = 6.dp))
                 }
@@ -329,14 +353,28 @@ private fun AiChat(onBack: () -> Unit, openSettings: () -> Unit, openHistory: ()
             // 话筒放在正中间，拇指最好按
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(
-                    Modifier.size(68.dp).background(if (listening) Red else C.Gold, CircleShape).pointerInput(Unit) {
+                    Modifier.size(84.dp).pointerInput(voice) {
                         detectTapGestures(onPress = {
-                            if (startListen(hold = true)) { tryAwaitRelease(); voice.stop() }
+                            holdingVoice = true
+                            val started = startHeldVoice()
+                            if (started) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            try {
+                                val released = tryAwaitRelease()
+                                if (started && released) voice.stop()
+                                if (started && !released) { voice.cancel(); listening = false; partial = "" }
+                            } finally {
+                                holdingVoice = false
+                            }
                         })
                     },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Mic, contentDescription = "按住说话", tint = onGold(), modifier = Modifier.size(30.dp)) }
-                Text(if (listening) "松开发送" else "按住说话", color = C.Muted, fontSize = 11.sp)
+                ) {
+                    Box(Modifier.size(68.dp).graphicsLayer { scaleX = voiceScale; scaleY = voiceScale }
+                        .background(if (holdingVoice) Red else C.Gold, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.Mic, contentDescription = "按住说话", tint = onGold(), modifier = Modifier.size(30.dp))
+                    }
+                }
+                Text(if (holdingVoice) "松开结束" else if (listening) "识别中" else "按住说话", color = C.Muted, fontSize = 11.sp)
             }
         }
     }

@@ -9,11 +9,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +41,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshotFlow
@@ -55,7 +64,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import com.eric.toolbox.core.VoiceInput
+import com.eric.toolbox.modules.ai.AiAgent
+import com.eric.toolbox.modules.ai.AiStore
 import com.eric.toolbox.ui.ArrangeScreen
 import com.eric.toolbox.ui.BackupScreen
 import com.eric.toolbox.ui.C
@@ -195,19 +213,79 @@ private fun BottomBar(current: Route, go: (Route) -> Unit) {
             TabItem(tr("翻译", "Translate"), Icons.Outlined.Translate, false, Modifier.weight(1f)) { go(Route.Module("translate")) }
             TabItem(tr("我的", "Me"), Icons.Outlined.Person, current == Route.Mine, Modifier.weight(1f), dot = UpdateBadge.has(ctx) || alertsNew) { go(Route.Mine) }
         }
-        // AI 键：点一下进 AI 管家，按住直接开始说话
-        Column(Modifier.padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier.size(62.dp).background(C.Bg, CircleShape).padding(4.dp).background(C.Gold, CircleShape).press(
-                    onLongPress = { com.eric.toolbox.modules.ai.AiAgent.voiceOnOpen = true; go(Route.Module("ai")) },
-                ) { go(Route.Module("ai")) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Filled.GraphicEq, contentDescription = tr("AI 管家（按住说话）", "AI (hold to talk)"),
-                    tint = if (C.palette.isLight) Color.White else Color(0xFF121110), modifier = Modifier.size(28.dp))
+        BottomAiButton { go(Route.Module("ai")) }
+    }
+}
+
+@Composable
+private fun BottomAiButton(onOpen: () -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext
+    val open by rememberUpdatedState(onOpen)
+    val haptic = LocalHapticFeedback.current
+    var pressed by remember { mutableStateOf(false) }
+    var recording by remember { mutableStateOf(false) }
+    var processing by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (pressed) 1.19f else 1f, label = "首页话筒按压")
+    fun status(message: String) { android.widget.Toast.makeText(ctx, message, android.widget.Toast.LENGTH_SHORT).show() }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        status(if (ok) "麦克风已允许，再按住说话" else "请允许麦克风权限后再试")
+    }
+    val voice = remember(app) {
+        VoiceInput(app, "zh-CN", onPartial = {}, onFinal = { text ->
+            recording = false; processing = false
+            if (AiStore.settings(app).voiceAutoSend) AiAgent.send(app, text) else AiAgent.voiceDraft = text
+            open()
+        }, onError = {
+            recording = false; processing = false
+            status(when (it) {
+                android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "语音识别网络异常"
+                VoiceInput.NOTHING, android.speech.SpeechRecognizer.ERROR_NO_MATCH, android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "没有听清，再按住说一次"
+                else -> "系统语音识别未能完成，请重试"
+            })
+        })
+    }
+    DisposableEffect(voice) { onDispose { voice.destroy() } }
+    val start by rememberUpdatedState<() -> Unit> {
+        when {
+            recording || processing -> Unit
+            AiAgent.busy || AiAgent.pending != null -> status("请先处理当前 AI 回复")
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED -> permission.launch(Manifest.permission.RECORD_AUDIO)
+            !VoiceInput.available(ctx) -> status("系统语音服务不可用，可进入 AI 使用键盘语音")
+            else -> {
+                recording = voice.start(hold = true)
+                if (recording) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
-            Text("AI", color = C.Muted, fontSize = 10.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         }
+    }
+    Column(Modifier.padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(62.dp).semantics { onClick { open(); true } }.pointerInput(voice) {
+                detectTapGestures(
+                    onTap = { if (!processing) open() },
+                    onLongPress = { start() },
+                    onPress = {
+                        pressed = true
+                        try {
+                            val released = tryAwaitRelease()
+                            if (recording) {
+                                recording = false
+                                if (released) { processing = true; voice.stop() } else voice.cancel()
+                            }
+                        } finally { pressed = false }
+                    },
+                )
+            }, contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale }
+                .background(C.Bg, CircleShape).padding(4.dp)
+                .background(if (recording) Color(0xFFB74B58) else C.Gold, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.GraphicEq, tr("AI 管家（按住说话）", "AI (hold to talk)"),
+                    tint = if (recording || C.palette.isLight) Color.White else Color(0xFF121110), modifier = Modifier.size(27.dp))
+            }
+        }
+        Text(if (recording) "正在听" else if (processing) "识别中" else "AI", color = C.Muted, fontSize = 10.sp)
     }
 }
 

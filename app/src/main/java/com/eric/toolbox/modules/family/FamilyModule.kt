@@ -44,5 +44,5 @@ object FamilyModule : ToolModule {
     }
 
     @Composable
-    override fun Screen(onBack: () -> Unit) = FamilyScreen(onBack)
+    override fun Screen(onBack: () -> Unit) = PregnancyScreen(onBack)
 }

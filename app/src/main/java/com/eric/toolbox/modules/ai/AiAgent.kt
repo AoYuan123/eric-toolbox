@@ -26,7 +26,7 @@ object AiAgent {
     var replied by mutableStateOf(0); private set
     private var loaded = false
     /** 底部 AI 键长按进来时为 true：对话页一打开就开始听。 */
-    var voiceOnOpen = false
+    var voiceDraft = ""
 
     class Pending(val calls: List<Pair<AiLogic.ToolCall, AiTools.Plan>>)
 
